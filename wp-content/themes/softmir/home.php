@@ -24,7 +24,7 @@ $paged = get_query_var('paged') ? get_query_var('paged') : 1;
                 <?php esc_html_e('Blog', 'softmir'); ?>
             </h1>
             <p class="blog-hero-subtitle">
-                <?php esc_html_e('Полезные статьи, обзоры и руководства по бизнес-Software', 'softmir'); ?>
+                <?php esc_html_e('Practical articles, comparisons, and buying guides for B2B software', 'softmir'); ?>
             </p>
         </div>
     </section>
@@ -85,7 +85,7 @@ $paged = get_query_var('paged') ? get_query_var('paged') : 1;
                                 placeholder="<?php esc_attr_e('Search blog...', 'softmir'); ?>"
                                 value="<?php echo get_search_query(); ?>" class="blog-search-input">
                             <button type="submit" class="blog-search-btn"
-                                aria-label="<?php esc_attr_e('Andскать', 'softmir'); ?>">
+                                aria-label="<?php esc_attr_e('Search', 'softmir'); ?>">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18"
                                     height="18">
                                     <circle cx="11" cy="11" r="8" />

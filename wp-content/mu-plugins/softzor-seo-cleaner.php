@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SoftZor USA - Legacy 410 Guard & Smart Dev Indexing
  * Description: Permanently removes legacy /listing/ URLs (410 Gone), sets correct Global B2B titles, and prevents staging/coming-soon indexing automatically.
- * Version: 1.1.1
+ * Version: 1.1.2
  * Author: Antigravity
  */
 
@@ -186,8 +186,11 @@ add_action('template_redirect', function () {
 }, 1);
 
 // One-time idempotent DB & cache cleanup migration
+// Note: category-sitemap.xml stays excluded and is_category() remains noindex, follow
+// to keep crawl budget focused on the core URLs. Once Guides/Comparisons have enough
+// articles, indexing can be enabled for those categories specifically.
 add_action('init', function () {
-    $migration_version = '2026_12_21_v2';
+    $migration_version = '2026_12_21_v3';
     if (wp_installing() || get_option('softzor_seo_cleanup_version') === $migration_version) {
         return;
     }
@@ -238,6 +241,64 @@ add_action('init', function () {
         }
         if ($rm_updated) {
             update_option('rank-math-options-general', $rm_general);
+        }
+    }
+
+    // Create clean EN blog categories (Guides as default, Comparisons for roundups)
+    $guides_id = 0;
+    $guides_term = get_term_by('slug', 'guides', 'category');
+    if ($guides_term && !is_wp_error($guides_term)) {
+        $guides_id = (int) $guides_term->term_id;
+    } else {
+        $inserted_guides = wp_insert_term('Guides', 'category', [
+            'slug'        => 'guides',
+            'description' => 'In-depth B2B software buying guides, tutorials, and implementation playbooks.',
+        ]);
+        if (!is_wp_error($inserted_guides) && isset($inserted_guides['term_id'])) {
+            $guides_id = (int) $inserted_guides['term_id'];
+        }
+    }
+
+    $comparisons_id = 0;
+    $comparisons_term = get_term_by('slug', 'comparisons', 'category');
+    if ($comparisons_term && !is_wp_error($comparisons_term)) {
+        $comparisons_id = (int) $comparisons_term->term_id;
+    } else {
+        $inserted_comparisons = wp_insert_term('Comparisons', 'category', [
+            'slug'        => 'comparisons',
+            'description' => 'Side-by-side B2B software comparisons and curated top-tool roundups.',
+        ]);
+        if (!is_wp_error($inserted_comparisons) && isset($inserted_comparisons['term_id'])) {
+            $comparisons_id = (int) $inserted_comparisons['term_id'];
+        }
+    }
+
+    // Make Guides the default category so future posts never land in Uncategorised
+    if ($guides_id > 0) {
+        update_option('default_category', $guides_id);
+    }
+
+    // Reassign existing posts that are only in uncategorised/uncategorized to Comparisons
+    $uncat_ids = [];
+    foreach (['uncategorised', 'uncategorized'] as $cat_slug) {
+        $cat = get_term_by('slug', $cat_slug, 'category');
+        if ($cat && !is_wp_error($cat)) {
+            $uncat_ids[] = (int) $cat->term_id;
+        }
+    }
+    if ($comparisons_id > 0 && !empty($uncat_ids)) {
+        $uncat_posts = get_posts([
+            'post_type'      => 'post',
+            'post_status'    => ['publish', 'draft', 'pending', 'future', 'private'],
+            'posts_per_page' => -1,
+            'fields'         => 'ids',
+            'category__in'   => $uncat_ids,
+        ]);
+        foreach ($uncat_posts as $pid) {
+            $current_cats = array_map('intval', wp_get_post_categories($pid));
+            if (empty(array_diff($current_cats, $uncat_ids))) {
+                wp_set_post_categories($pid, [$comparisons_id], false);
+            }
         }
     }
 
