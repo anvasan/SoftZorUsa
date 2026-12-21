@@ -560,8 +560,9 @@ add_action('wp_head', 'softmir_schema_blog_post', 99);
 // ========== BreadcrumbList for Blog Posts ==========
 function softmir_schema_blog_breadcrumbs()
 {
-    if (!is_singular('post'))
+    if (!is_singular('post') || defined('RANK_MATH_VERSION')) {
         return;
+    }
 
     $items = [];
     $position = 1;
@@ -580,7 +581,9 @@ function softmir_schema_blog_breadcrumbs()
         'item' => get_permalink(get_option('page_for_posts')) ?: home_url('/blog/'),
     ];
 
-    $categories = get_the_category();
+    $categories = array_values(array_filter(get_the_category(), function ($cat) {
+        return !in_array($cat->slug, ['uncategorised', 'uncategorized'], true);
+    }));
     if (!empty($categories)) {
         $items[] = [
             '@type' => 'ListItem',

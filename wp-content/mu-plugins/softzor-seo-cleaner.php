@@ -2,7 +2,7 @@
 /**
  * Plugin Name: SoftZor USA - Legacy 410 Guard & Smart Dev Indexing
  * Description: Permanently removes legacy /listing/ URLs (410 Gone), sets correct Global B2B titles, and prevents staging/coming-soon indexing automatically.
- * Version: 1.1.0
+ * Version: 1.1.1
  * Author: Antigravity
  */
 
@@ -187,7 +187,7 @@ add_action('template_redirect', function () {
 
 // One-time idempotent DB & cache cleanup migration
 add_action('init', function () {
-    $migration_version = '2026_12_21_v1';
+    $migration_version = '2026_12_21_v2';
     if (wp_installing() || get_option('softzor_seo_cleanup_version') === $migration_version) {
         return;
     }
@@ -216,6 +216,31 @@ add_action('init', function () {
         }
     }
 
+    // Replace Cyrillic Rank Math breadcrumb labels in DB with English equivalents
+    $rm_general = get_option('rank-math-options-general');
+    if (is_array($rm_general)) {
+        $rm_label_defaults = [
+            'breadcrumbs_home_label'    => 'Home',
+            'breadcrumbs_404_label'     => '404 Error: page not found',
+            'breadcrumbs_search_format' => 'Results for %s',
+            'breadcrumbs_archive_format' => 'Archives for %s',
+        ];
+        $rm_updated = false;
+        foreach ($rm_label_defaults as $opt_key => $english_val) {
+            if (
+                isset($rm_general[$opt_key])
+                && is_string($rm_general[$opt_key])
+                && preg_match('/[\x{0400}-\x{04FF}]/u', $rm_general[$opt_key])
+            ) {
+                $rm_general[$opt_key] = $english_val;
+                $rm_updated = true;
+            }
+        }
+        if ($rm_updated) {
+            update_option('rank-math-options-general', $rm_general);
+        }
+    }
+
     // Invalidate Rank Math sitemap cache (file & DB transients)
     if (class_exists('\RankMath\Sitemap\Cache')) {
         \RankMath\Sitemap\Cache::invalidate_storage();
@@ -234,4 +259,90 @@ add_action('init', function () {
 
     // Purge LiteSpeed Cache if active
     do_action('litespeed_purge_all');
+}, 99);
+
+// =========================================================================
+// 5. BREADCRUMBS & JSON-LD HYGIENE (ENGLISH LABELS, NO HIDDEN CATEGORIES)
+// =========================================================================
+
+// Force English labels in Rank Math breadcrumbs
+add_filter('rank_math/frontend/breadcrumb/strings', function ($strings) {
+    $strings['home'] = 'Home';
+    $fallbacks = [
+        'error404'       => '404 Error: page not found',
+        'search_format'  => 'Results for %s',
+        'archive_format' => 'Archives for %s',
+    ];
+    foreach ($fallbacks as $key => $english_val) {
+        if (!empty($strings[$key]) && is_string($strings[$key]) && preg_match('/[\x{0400}-\x{04FF}]/u', $strings[$key])) {
+            $strings[$key] = $english_val;
+        }
+    }
+    return $strings;
+}, 99);
+
+// Exclude uncategorised / uncategorized / e-commerce-uk from Rank Math breadcrumbs
+add_filter('rank_math/frontend/breadcrumb/items', function ($crumbs) {
+    if (!is_array($crumbs)) {
+        return $crumbs;
+    }
+    return array_values(array_filter($crumbs, function ($crumb) {
+        $label = isset($crumb[0]) ? strtolower(trim((string) $crumb[0])) : '';
+        $url   = isset($crumb[1]) ? (string) $crumb[1] : '';
+        if ($url !== '' && preg_match('#/category/(?:uncategorised|uncategorized|e-commerce-uk)(?:/|$)#i', $url)) {
+            return false;
+        }
+        if ($label !== '' && in_array($label, ['uncategorised', 'uncategorized'], true)) {
+            return false;
+        }
+        return true;
+    }));
+}, 99);
+
+// Belt-and-suspenders: clean hidden categories and Cyrillic home label in Rank Math JSON-LD BreadcrumbList
+add_filter('rank_math/json_ld', function ($data) {
+    if (empty($data['BreadcrumbList']['itemListElement']) || !is_array($data['BreadcrumbList']['itemListElement'])) {
+        return $data;
+    }
+
+    $cleaned = [];
+    foreach ($data['BreadcrumbList']['itemListElement'] as $entry) {
+        $item_id   = '';
+        $item_name = '';
+        if (isset($entry['item']) && is_array($entry['item'])) {
+            $item_id   = isset($entry['item']['@id']) ? (string) $entry['item']['@id'] : '';
+            $item_name = isset($entry['item']['name']) ? (string) $entry['item']['name'] : '';
+        } elseif (isset($entry['item']) && is_string($entry['item'])) {
+            $item_id = $entry['item'];
+        }
+        if ($item_name === '' && isset($entry['name'])) {
+            $item_name = (string) $entry['name'];
+        }
+
+        if ($item_id !== '' && preg_match('#/category/(?:uncategorised|uncategorized|e-commerce-uk)(?:/|$)#i', $item_id)) {
+            continue;
+        }
+        if ($item_name !== '' && in_array(strtolower(trim($item_name)), ['uncategorised', 'uncategorized'], true)) {
+            continue;
+        }
+
+        $pos = isset($entry['position']) ? (int) $entry['position'] : 0;
+        if ($pos === 1 && $item_name !== '' && preg_match('/[\x{0400}-\x{04FF}]/u', $item_name)) {
+            if (isset($entry['item']) && is_array($entry['item'])) {
+                $entry['item']['name'] = 'Home';
+            } else {
+                $entry['name'] = 'Home';
+            }
+        }
+
+        $cleaned[] = $entry;
+    }
+
+    foreach ($cleaned as $idx => &$entry) {
+        $entry['position'] = (string) ($idx + 1);
+    }
+    unset($entry);
+
+    $data['BreadcrumbList']['itemListElement'] = $cleaned;
+    return $data;
 }, 99);
