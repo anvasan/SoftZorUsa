@@ -1452,14 +1452,8 @@ require_once get_template_directory() . '/inc/prompt-templates.php';
 
 // ========== SEO Fixes ==========
 
-// 1. Noindex for /login/ page
-add_filter('rank_math/frontend/robots', function ($robots) {
-    if (is_page('login') || is_page_template('page-login.php')) {
-        $robots['index'] = 'noindex';
-        $robots['follow'] = 'nofollow';
-    }
-    return $robots;
-}, 99);
+// 1. Service-page noindex and sitemap exclusions are centrally managed in
+// wp-content/mu-plugins/softzor-seo-cleaner.php.
 
 // 2. OG Image fallback to company_logo for Software cards
 function softmir_software_og_image($attachment_url) {

@@ -104,6 +104,9 @@ $paged = get_query_var('paged') ? get_query_var('paged') : 1;
                     'order' => 'DESC',
                     'number' => 10,
                 ]);
+                $blog_cats = array_values(array_filter($blog_cats, function ($cat) {
+                    return !in_array($cat->slug, ['uncategorised', 'uncategorized'], true);
+                }));
                 if ($blog_cats): ?>
                     <div class="blog-widget">
                         <h3 class="blog-widget-title">

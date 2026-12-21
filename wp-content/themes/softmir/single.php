@@ -9,7 +9,9 @@ while (have_posts()):
     the_post();
 
     $post_id = get_the_ID();
-    $categories = get_the_category();
+    $categories = array_values(array_filter(get_the_category(), function ($cat) {
+        return !in_array($cat->slug, ['uncategorised', 'uncategorized'], true);
+    }));
     $first_cat = !empty($categories) ? $categories[0] : null;
 
     // Reading time
